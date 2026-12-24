@@ -133,7 +133,7 @@ Wikipedia editors keep adding tells as models pick up new habits. The bundled sk
 
 ## Try it in a browser
 
-`docs/harness-guide.html` is a self-contained walkthrough with tiers 1 and 2 reimplemented in JavaScript. Paste any text and watch what the linter would flag. Open the file locally, or serve `docs/` with GitHub Pages.
+`docs/harness-guide.html` is a self-contained walkthrough with tiers 1 and 2 reimplemented in JavaScript. Paste any text and watch what the linter would flag. Open the file locally, or serve `docs/` with GitHub Pages. It embeds `lint-rules.json`, so run `python3 docs/sync-guide.py` after changing the rules (`--check` tells you if the page is out of date).
 
 ## Repo layout
 
