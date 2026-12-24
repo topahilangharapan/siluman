@@ -256,11 +256,11 @@
 <div class="sheet">
 
 <header>
-  <div class="eyebrow">Claude Code harness · reference · built 11 July 2026</div>
+  <div class="eyebrow">Claude Code harness · reference · built 11 July 2026 · updated 25 December 2026</div>
   <h1>siluman: the human-writing harness, explained</h1>
   <p class="lede">Every writing request you make goes through this machinery. It injects your
   writing rules next to the prompt, then checks the finished reply three different ways, and
-  rejects it until it reads like a person wrote it. Nothing here depends on the model choosing
+  sends it back when it doesn't read like a person wrote it. Prose saved to a file is checked too. Nothing here depends on the model choosing
   to comply: the checks are scripts and statistics.</p>
 </header>
 
@@ -278,7 +278,7 @@
       your personal overrides sitting right next to the prompt</div>
     <div class="parrow"><span class="lbl">Stop hook: writing-preset-lint</span></div>
     <div class="pnode tier"><span class="tag">tier 1 · regex</span>Hard bans, zero tolerance: any em dash,
-      emoji, curly quotes, bold-term bullets, horizontal rules, "Conclusion" headings</div>
+      semicolon, emoji, curly quotes, bold-term bullets, horizontal rules, "Conclusion" headings</div>
     <div class="parrow"></div>
     <div class="pnode tier"><span class="tag">tier 2 · statistics</span>Vocabulary scored against human
       baseline rates; clustering and sentence-rhythm checks</div>
@@ -293,8 +293,20 @@
       <div class="pnode ok"><span class="tag">clean</span>You see the reply.</div>
     </div>
   </div>
-  <p>Non-writing turns skip all of this. The gate disarms the flag file, no rules are injected,
-  and the linter exits before doing any work. Your coding sessions pay zero cost.</p>
+  <p>Non-writing sessions skip all of this: no rules are injected, and the linter exits before
+  doing any work. Once a writing request arms a session, follow-ups like "make it shorter" stay
+  covered. It disarms when you pivot to code, after five follow-ups in a row that don't mention
+  writing, or when the retry cap releases a reply.</p>
+  <h3>Prose saved to files</h3>
+  <p>While a session is armed, the same linter also runs after every Write or Edit to a
+  <code>.md</code>, <code>.txt</code> or <code>.tex</code> file, using tiers 1 and 2 only. The file
+  is already on disk by then, so Claude is told to correct it, up to 2 times per file. README and
+  SKILL-type files, anything inside a <code>.claude</code> folder, sample data and text under 15
+  words are skipped.</p>
+  <h3>Files-only mode</h3>
+  <p>Some prompts are automation: a scheduled "Check on ..." that involves writing, or a phrase you
+  list in <code>local.json</code>. For those, saved files are checked and status chat is left alone.
+  A direct writing request turns the chat check back on.</p>
 </section>
 
 <section id="tier1">
@@ -306,6 +318,7 @@
   <table>
     <tr><th>ban</th><th>why zero tolerance</th></tr>
     <tr><td>em dash (any <code>—</code>), spaced en dash</td><td>your personal rule: none at all, ever</td></tr>
+    <tr><td>semicolon</td><td>your personal rule: split the sentence instead</td></tr>
     <tr><td>emoji</td><td>preset formatting rule</td></tr>
     <tr><td>curly double quotes</td><td>preset wants straight quotes throughout</td></tr>
     <tr><td><code>- **Term:** text</code> bullets</td><td>the strongest single formatting tell of machine text</td></tr>
@@ -340,6 +353,10 @@
     variation drops below 0.35, the text reads metronome-uniform and gets sent back with the
     instruction to vary sentence lengths.</li>
   </ul>
+  <p>Some phrasings are scored the same way, with patterns in place of words. The December 2026
+  refresh added four from newer models: reflexive "Y rather than X", defensive hedges ("based on
+  available information"), vague links ("associated with") and narrating who identified something.
+  It also dropped "in order to" and "furthermore", because people use them too.</p>
   <p>Every lambda and threshold lives in <code>lint-rules.json</code>, so tuning is a data edit,
   not a code change.</p>
 </section>
@@ -357,7 +374,7 @@
   things only context can reveal: figurative cliches, significance inflation, legacy padding,
   weasel attribution ("experts believe" with no expert named), promotional tone, analysis bolted
   onto facts, synonym rotation, restated requests, canned politeness, triplet overuse.</p>
-  <p>From today's verification run, against a mechanically clean but AI-flavored paragraph, it
+  <p>In the original verification run, against a mechanically clean but AI-flavored paragraph, it
   returned all five planted violations with exact quotes, including catching "metropolis / urban
   hub / city" as synonym rotation for the same referent. The full round trip took about 12
   seconds and two cents.</p>
@@ -388,15 +405,16 @@
   <table>
     <tr><th>path</th><th>role</th></tr>
     <tr><td><code>~/.claude/hooks/writing-preset-inject</code></td><td>UserPromptSubmit gate: detect writing intent, inject rules, arm the flag</td></tr>
-    <tr><td><code>~/.claude/hooks/writing-preset-lint</code></td><td>Stop hook: the three-tier linter described above</td></tr>
+    <tr><td><code>~/.claude/hooks/writing-preset-lint</code></td><td>Stop hook: the three-tier linter described above. Also a PostToolUse hook for prose saved to files (tiers 1 and 2)</td></tr>
     <tr><td><code>~/.claude/writing/human-writing-preset-compact.md</code></td><td>the rules injected on every writing turn</td></tr>
     <tr><td><code>~/.claude/writing/human-writing-preset.md</code></td><td>full 7-section preset, reference copy</td></tr>
-    <tr><td><code>~/.claude/writing/user-overrides.md</code></td><td>your personal rules (zero em dashes; frequency not bans); appended after the preset, survives refreshes</td></tr>
+    <tr><td><code>~/.claude/writing/user-overrides.md</code></td><td>your personal rules (zero em dashes and semicolons, frequency not bans, clarity rules); appended after the preset, survives refreshes</td></tr>
     <tr><td><code>~/.claude/writing/lint-rules.json</code></td><td>all enforcement data: hard bans, lambdas, thresholds, judge config</td></tr>
-    <tr><td><code>~/.claude/writing/.active-&lt;session&gt;</code></td><td>flag file arming the linter for one writing turn; holds the retry counter</td></tr>
+    <tr><td><code>~/.claude/writing/.active-&lt;session&gt;</code></td><td>flag file arming the linter for a session; holds the retry counters and follow-up count</td></tr>
+    <tr><td><code>~/.claude/writing/local.json</code></td><td>optional, never installed: <code>files_only_prompts</code>, phrases that switch on files-only mode</td></tr>
     <tr><td><code>~/.claude/skills/human-writing-preset-refresh/</code></td><td>skill that re-syncs preset and lambdas from Wikipedia's "Signs of AI writing"</td></tr>
-    <tr><td><code>~/.claude/settings.json</code></td><td>registers both hooks (inject 5s timeout, lint 60s)</td></tr>
-    <tr><td>the <code>siluman</code> repo</td><td>git snapshot of all of the above, plus this page</td></tr>
+    <tr><td><code>~/.claude/settings.json</code></td><td>registers the hooks (inject 5s timeout, lint 60s on replies and 10s on files)</td></tr>
+    <tr><td>the <code>siluman</code> repo</td><td>source for the hooks, preset, rules and skill, plus this page</td></tr>
   </table>
 </section>
 
@@ -406,7 +424,8 @@
     <li>Force enforcement on any prompt by including <code>#hw</code>.</li>
     <li>Say "refresh the writing preset" every 2 or 3 months: the skill re-reads Wikipedia's
     signs-of-AI-writing page, updates the preset and the lambda list, and never touches your
-    em-dash rule or overrides file.</li>
+    em-dash rule or overrides file. Then run <code>python3 docs/sync-guide.py</code> in the repo to
+    update the demo below.</li>
     <li>Tune sensitivity in <code>lint-rules.json</code>: raise a word's lambda if it keeps
     flagging your natural vocabulary, raise <code>composite_z_threshold</code> to loosen the
     whole tier, set <code>semantic_judge.enabled</code> to false to skip the judge and its
@@ -419,7 +438,7 @@
 <section id="playground">
   <h2>Try the linter</h2>
   <p>This runs the actual tier 1 and tier 2 math in your browser: same regexes, same lambdas,
-  same Poisson and z-score arithmetic as the hook. Paste anything, or load a sample.</p>
+  same Poisson and z-score arithmetic as the hook, embedded from <code>lint-rules.json</code>. Paste anything, or load a sample.</p>
   <div class="playground">
     <textarea id="pgInput" placeholder="Paste text here and run the linter on it..."></textarea>
     <div class="pg-row">
@@ -437,86 +456,524 @@
 </div>
 
 <script>
-const TELL_WORDS = [
-  {term:"delve", lambda:0.02, variants:["delve","delves","delving","delved"]},
-  {term:"tapestry", lambda:0.02},
-  {term:"testament to", lambda:0.02},
-  {term:"it's worth noting", lambda:0.03, variants:["it's worth noting","it is worth noting"]},
-  {term:"it's important to note", lambda:0.03, variants:["it's important to note","it is important to note"]},
-  {term:"in conclusion", lambda:0.05},
-  {term:"in today's world", lambda:0.02},
-  {term:"in the digital age", lambda:0.02},
-  {term:"plays a significant role", lambda:0.03},
-  {term:"stands as", lambda:0.05},
-  {term:"leaves a lasting impact", lambda:0.02},
-  {term:"lasting legacy", lambda:0.05},
-  {term:"nestled in the heart of", lambda:0.01},
-  {term:"rich cultural heritage", lambda:0.02},
-  {term:"ever-evolving", lambda:0.02, variants:["ever-evolving","ever-changing","rapidly evolving"]},
-  {term:"multifaceted", lambda:0.03},
-  {term:"synergy", lambda:0.05},
-  {term:"game-changing", lambda:0.03},
-  {term:"groundbreaking", lambda:0.05},
-  {term:"seamless", lambda:0.1, variants:["seamless","seamlessly"]},
-  {term:"pivotal", lambda:0.1},
-  {term:"meticulous", lambda:0.1, variants:["meticulous","meticulously"]},
-  {term:"showcase", lambda:0.1, variants:["showcase","showcases","showcasing","showcased"]},
-  {term:"garner", lambda:0.1, variants:["garner","garnered","garners"]},
-  {term:"bolster", lambda:0.1, variants:["bolster","bolstered","bolsters"]},
-  {term:"underscore", lambda:0.1, variants:["underscores","underscoring","underscored"]},
-  {term:"foster", lambda:0.15, variants:["foster","fostering","fosters"]},
-  {term:"serves as", lambda:0.15},
-  {term:"boasts", lambda:0.1, variants:["boasts","boasting"]},
-  {term:"unleash", lambda:0.1, variants:["unleash","unleashed"]},
-  {term:"embark", lambda:0.1, variants:["embark","embarked","embarking"]},
-  {term:"transformative", lambda:0.1},
-  {term:"revolutionize", lambda:0.1, variants:["revolutionize","revolutionized","revolutionizing"]},
-  {term:"cutting-edge", lambda:0.1},
-  {term:"state-of-the-art", lambda:0.1},
-  {term:"paramount", lambda:0.1},
-  {term:"profound", lambda:0.2, variants:["profound","profoundly"]},
-  {term:"intricate", lambda:0.15, variants:["intricate","intricacies"]},
-  {term:"interplay", lambda:0.1},
-  {term:"vibrant", lambda:0.15},
-  {term:"bustling", lambda:0.1},
-  {term:"streamline", lambda:0.15, variants:["streamline","streamlined","streamlining"]},
-  {term:"rich history", lambda:0.1},
-  {term:"utilize", lambda:0.2, variants:["utilize","utilizes","utilizing","utilized"]},
-  {term:"furthermore", lambda:0.3},
-  {term:"prior to", lambda:0.4},
-  {term:"in order to", lambda:0.8},
-  {term:"a wide range of", lambda:0.3},
-  {term:"experts believe", lambda:0.05},
-  {term:"critics argue", lambda:0.05},
-  {term:"widely regarded as", lambda:0.08},
-  {term:"enduring", lambda:0.3},
-  {term:"crucial", lambda:0.8},
-  {term:"robust", lambda:0.6},
-  {term:"enhance", lambda:0.6, variants:["enhance","enhances","enhancing"]},
-  {term:"leverage", lambda:0.4, variants:["leverage","leverages","leveraging"]},
-  {term:"elevate", lambda:0.3, variants:["elevate","elevates","elevating"]},
-  {term:"unlock", lambda:0.4, variants:["unlock","unlocks","unlocking"]},
-  {term:"comprehensive", lambda:0.8}
-];
-const TELL_PATTERNS = [
-  {name:"trailing -ing significance clause", lambda:0.15,
-   rx:/,\s+(?:highlighting|underscoring|showcasing|reflecting|emphasizing|cementing|demonstrating|signaling|signalling|illustrating|solidifying|reinforcing|underlining)\b[^.\n]*\./gi},
-  {name:"negative parallelism (not just X, but Y)", lambda:0.15,
-   rx:/\bnot\s+(?:just|only|merely)\b[^.\n]{0,80}?\bbut\b/gi},
-  {name:"negative parallelism (no X, no Y, just Z)", lambda:0.05,
-   rx:/\bno\s+\w+,\s*no\s+\w+[,-]\s*just\b/gi}
-];
-const HARD_BANS = [
-  {name:"em dash (zero tolerance)", rx:/—/},
-  {name:"spaced en dash used as em dash", rx:/ – /},
-  {name:"bullet with bold header", rx:/^\s*[-*]\s+\*\*[^*\n]+?(?::\s*\*\*|\*\*\s*[:—-])/m},
-  {name:"horizontal rule", rx:/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/m},
-  {name:"Conclusion heading", rx:/^#{1,6}\s*conclusion\b/mi},
-  {name:"curly double quotes", rx:/[“”]/},
-  {name:"emoji", rx:/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/u}
-];
-const STATS = {zThreshold:3.0, zCap:8.0, clusterWindow:100, clusterNeed:3,
-               burstMinWords:150, burstMinSent:5, burstMinCV:0.35};
+/* Generated from writing/lint-rules.json by docs/sync-guide.py. Do not edit by hand. */
+/* RULES:START */
+const RULES = {
+ "hard_bans": [
+  {
+   "name": "em dash (zero tolerance, user rule)",
+   "pattern": "\u2014"
+  },
+  {
+   "name": "spaced en dash used as em dash",
+   "pattern": " \u2013 "
+  },
+  {
+   "name": "semicolon (zero tolerance, user rule)",
+   "pattern": ";"
+  },
+  {
+   "name": "bullet with bold header (- **Term:** text)",
+   "pattern": "(?m)^\\s*[-*]\\s+\\*\\*[^*\\n]+?(?::\\s*\\*\\*|\\*\\*\\s*[:\u2014-])"
+  },
+  {
+   "name": "horizontal rule",
+   "pattern": "(?m)^\\s*(?:-{3,}|\\*{3,}|_{3,})\\s*$"
+  },
+  {
+   "name": "Conclusion heading",
+   "pattern": "(?mi)^#{1,6}\\s*conclusion\\b"
+  },
+  {
+   "name": "curly double quotes",
+   "pattern": "[\u201c\u201d]"
+  },
+  {
+   "name": "emoji",
+   "pattern": "[\\U0001F000-\\U0001FAFF\\u2600-\\u27BF\\u2B00-\\u2BFF\\uFE0F]"
+  }
+ ],
+ "max_bold_spans": 3,
+ "tell_words": [
+  {
+   "term": "delve",
+   "lambda": 0.02,
+   "variants": [
+    "delve",
+    "delves",
+    "delving",
+    "delved"
+   ]
+  },
+  {
+   "term": "tapestry",
+   "lambda": 0.02
+  },
+  {
+   "term": "testament to",
+   "lambda": 0.02
+  },
+  {
+   "term": "it's worth noting",
+   "lambda": 0.03,
+   "variants": [
+    "it's worth noting",
+    "it is worth noting"
+   ]
+  },
+  {
+   "term": "it's important to note",
+   "lambda": 0.03,
+   "variants": [
+    "it's important to note",
+    "it is important to note"
+   ]
+  },
+  {
+   "term": "in conclusion",
+   "lambda": 0.05
+  },
+  {
+   "term": "in today's world",
+   "lambda": 0.02
+  },
+  {
+   "term": "in the digital age",
+   "lambda": 0.02
+  },
+  {
+   "term": "plays a significant role",
+   "lambda": 0.03
+  },
+  {
+   "term": "stands as",
+   "lambda": 0.05
+  },
+  {
+   "term": "continues to captivate",
+   "lambda": 0.01
+  },
+  {
+   "term": "leaves a lasting impact",
+   "lambda": 0.02
+  },
+  {
+   "term": "lasting legacy",
+   "lambda": 0.05
+  },
+  {
+   "term": "nestled in the heart of",
+   "lambda": 0.01
+  },
+  {
+   "term": "rich cultural heritage",
+   "lambda": 0.02
+  },
+  {
+   "term": "must-see destination",
+   "lambda": 0.01
+  },
+  {
+   "term": "ever-evolving",
+   "lambda": 0.02,
+   "variants": [
+    "ever-evolving",
+    "ever-changing",
+    "rapidly evolving"
+   ]
+  },
+  {
+   "term": "multifaceted",
+   "lambda": 0.03
+  },
+  {
+   "term": "synergy",
+   "lambda": 0.05
+  },
+  {
+   "term": "game-changing",
+   "lambda": 0.03,
+   "variants": [
+    "game-changing",
+    "game changer"
+   ]
+  },
+  {
+   "term": "groundbreaking",
+   "lambda": 0.05
+  },
+  {
+   "term": "seamless",
+   "lambda": 0.1,
+   "variants": [
+    "seamless",
+    "seamlessly"
+   ]
+  },
+  {
+   "term": "pivotal",
+   "lambda": 0.1
+  },
+  {
+   "term": "meticulous",
+   "lambda": 0.1,
+   "variants": [
+    "meticulous",
+    "meticulously"
+   ]
+  },
+  {
+   "term": "showcase",
+   "lambda": 0.1,
+   "variants": [
+    "showcase",
+    "showcases",
+    "showcasing",
+    "showcased"
+   ]
+  },
+  {
+   "term": "garner",
+   "lambda": 0.1,
+   "variants": [
+    "garner",
+    "garnered",
+    "garners"
+   ]
+  },
+  {
+   "term": "bolster",
+   "lambda": 0.1,
+   "variants": [
+    "bolster",
+    "bolstered",
+    "bolsters"
+   ]
+  },
+  {
+   "term": "underscore",
+   "lambda": 0.1,
+   "variants": [
+    "underscores",
+    "underscoring",
+    "underscored"
+   ]
+  },
+  {
+   "term": "foster",
+   "lambda": 0.15,
+   "variants": [
+    "foster",
+    "fostering",
+    "fosters"
+   ]
+  },
+  {
+   "term": "serves as",
+   "lambda": 0.15
+  },
+  {
+   "term": "boasts",
+   "lambda": 0.1,
+   "variants": [
+    "boasts",
+    "boasting"
+   ]
+  },
+  {
+   "term": "unleash",
+   "lambda": 0.1,
+   "variants": [
+    "unleash",
+    "unleashed"
+   ]
+  },
+  {
+   "term": "embark",
+   "lambda": 0.1,
+   "variants": [
+    "embark",
+    "embarked",
+    "embarking"
+   ]
+  },
+  {
+   "term": "transformative",
+   "lambda": 0.1
+  },
+  {
+   "term": "revolutionize",
+   "lambda": 0.1,
+   "variants": [
+    "revolutionize",
+    "revolutionized",
+    "revolutionizing"
+   ]
+  },
+  {
+   "term": "cutting-edge",
+   "lambda": 0.1
+  },
+  {
+   "term": "state-of-the-art",
+   "lambda": 0.1
+  },
+  {
+   "term": "paramount",
+   "lambda": 0.1
+  },
+  {
+   "term": "profound",
+   "lambda": 0.2,
+   "variants": [
+    "profound",
+    "profoundly"
+   ]
+  },
+  {
+   "term": "intricate",
+   "lambda": 0.15,
+   "variants": [
+    "intricate",
+    "intricacies"
+   ]
+  },
+  {
+   "term": "interplay",
+   "lambda": 0.1
+  },
+  {
+   "term": "vibrant",
+   "lambda": 0.15
+  },
+  {
+   "term": "bustling",
+   "lambda": 0.1
+  },
+  {
+   "term": "streamline",
+   "lambda": 0.15,
+   "variants": [
+    "streamline",
+    "streamlined",
+    "streamlining"
+   ]
+  },
+  {
+   "term": "rich history",
+   "lambda": 0.1
+  },
+  {
+   "term": "utilize",
+   "lambda": 0.2,
+   "variants": [
+    "utilize",
+    "utilizes",
+    "utilizing",
+    "utilized"
+   ]
+  },
+  {
+   "term": "prior to",
+   "lambda": 0.4
+  },
+  {
+   "term": "due to the fact that",
+   "lambda": 0.1
+  },
+  {
+   "term": "a wide range of",
+   "lambda": 0.3
+  },
+  {
+   "term": "experts believe",
+   "lambda": 0.05
+  },
+  {
+   "term": "critics argue",
+   "lambda": 0.05
+  },
+  {
+   "term": "widely regarded as",
+   "lambda": 0.08
+  },
+  {
+   "term": "observers note",
+   "lambda": 0.02
+  },
+  {
+   "term": "enduring",
+   "lambda": 0.3
+  },
+  {
+   "term": "crucial",
+   "lambda": 0.8
+  },
+  {
+   "term": "robust",
+   "lambda": 0.6
+  },
+  {
+   "term": "enhance",
+   "lambda": 0.6,
+   "variants": [
+    "enhance",
+    "enhances",
+    "enhancing"
+   ]
+  },
+  {
+   "term": "leverage",
+   "lambda": 0.4,
+   "variants": [
+    "leverage",
+    "leverages",
+    "leveraging"
+   ]
+  },
+  {
+   "term": "elevate",
+   "lambda": 0.3,
+   "variants": [
+    "elevate",
+    "elevates",
+    "elevating"
+   ]
+  },
+  {
+   "term": "unlock",
+   "lambda": 0.4,
+   "variants": [
+    "unlock",
+    "unlocks",
+    "unlocking"
+   ]
+  },
+  {
+   "term": "comprehensive",
+   "lambda": 0.8
+  },
+  {
+   "term": "deep dive",
+   "lambda": 0.15,
+   "variants": [
+    "deep dive",
+    "deep dives"
+   ]
+  },
+  {
+   "term": "valuable insights",
+   "lambda": 0.1,
+   "variants": [
+    "valuable insight",
+    "valuable insights"
+   ]
+  },
+  {
+   "term": "indelible mark",
+   "lambda": 0.05
+  },
+  {
+   "term": "focal point",
+   "lambda": 0.2
+  },
+  {
+   "term": "deeply rooted",
+   "lambda": 0.15
+  },
+  {
+   "term": "resonate with",
+   "lambda": 0.2,
+   "variants": [
+    "resonate with",
+    "resonates with",
+    "resonated with"
+   ]
+  },
+  {
+   "term": "setting the stage for",
+   "lambda": 0.1,
+   "variants": [
+    "setting the stage for",
+    "set the stage for"
+   ]
+  }
+ ],
+ "tell_patterns": [
+  {
+   "name": "reflexive contrast (Y rather than X)",
+   "pattern": "(?i)\\brather than\\b",
+   "lambda": 1.0
+  },
+  {
+   "name": "defensive hedge (does not establish that / based on available information)",
+   "pattern": "(?i)\\b(?:(?:does|do) not (?:by itself |by themselves |itself )?establish that|based on (?:the )?available information|should not be confused with)\\b",
+   "lambda": 0.15
+  },
+  {
+   "name": "vague link (in connection with / associated with)",
+   "pattern": "(?i)\\b(?:in connection with|in association with|associated with)\\b",
+   "lambda": 0.8
+  },
+  {
+   "name": "source narration (was identified/listed/described by)",
+   "pattern": "(?i)\\b(?:was|were|is|are|has been) (?:identified|listed|profiled) (?:by|in|as)\\b",
+   "lambda": 0.4
+  },
+  {
+   "name": "trailing -ing significance clause",
+   "pattern": ",\\s+(?:highlighting|underscoring|showcasing|reflecting|emphasizing|cementing|demonstrating|signaling|signalling|illustrating|solidifying|reinforcing|underlining)\\b[^.\\n]*\\.",
+   "lambda": 0.15
+  },
+  {
+   "name": "negative parallelism (not just/only X, but Y)",
+   "pattern": "\\bnot\\s+(?:just|only|merely)\\b[^.\\n]{0,80}?\\bbut\\b",
+   "lambda": 0.15
+  },
+  {
+   "name": "negative parallelism (it's not X, it's Y)",
+   "pattern": "\\bit'?s\\s+not\\s+(?:about\\s+)?[^.\\n]{0,60}?[,;\u2014-]\\s*it'?s\\b",
+   "lambda": 0.1
+  },
+  {
+   "name": "negative parallelism (no X, no Y, just Z)",
+   "pattern": "\\bno\\s+\\w+,\\s*no\\s+\\w+[,\u2014-]\\s*just\\b",
+   "lambda": 0.05
+  }
+ ],
+ "statistics": {
+  "composite_z_threshold": 3.0,
+  "per_term_z_cap": 8.0,
+  "cluster_window_words": 100,
+  "cluster_distinct_terms": 3,
+  "burstiness_min_cv": 0.35,
+  "burstiness_min_words": 150,
+  "burstiness_min_sentences": 5
+ }
+};
+/* RULES:END */
+
+/* The rules hold Python regexes: move a leading (?i)/(?mi) into JS flags, and turn
+   \U0001F000 escapes into \u{1F000}. */
+function toRegex(raw, extra) {
+  let flags = extra || "";
+  const m = raw.match(/^\(\?([a-z]+)\)/);
+  if (m) { flags += m[1]; raw = raw.slice(m[0].length); }
+  if (/\\U[0-9A-Fa-f]{8}/.test(raw)) {
+    raw = raw.replace(/\\U([0-9A-Fa-f]{8})/g, (_, h) => `\\u{${h.replace(/^0+/, "")}}`);
+    flags += "u";
+  }
+  return new RegExp(raw, flags);
+}
+const TELL_WORDS = RULES.tell_words;
+const TELL_PATTERNS = RULES.tell_patterns.map(r => ({...r, rx: toRegex(r.pattern, "g")}));
+const HARD_BANS = RULES.hard_bans.map(r => ({...r, rx: toRegex(r.pattern)}));
+const STATS = {
+  zThreshold: RULES.statistics.composite_z_threshold, zCap: RULES.statistics.per_term_z_cap,
+  clusterWindow: RULES.statistics.cluster_window_words, clusterNeed: RULES.statistics.cluster_distinct_terms,
+  burstMinWords: RULES.statistics.burstiness_min_words, burstMinSent: RULES.statistics.burstiness_min_sentences,
+  burstMinCV: RULES.statistics.burstiness_min_cv
+};
 
 function poissonTail(k, mu) {
   if (k <= 0) return 1.0;
@@ -555,7 +1012,14 @@ function lint(text) {
     }
   }
   const bold = (plain.match(/\*\*[^*\n]+\*\*/g)||[]).length;
-  if (bold > 3) v1.push(`bold-heavy output: ${bold} bold spans (max 3)`);
+  if (bold > RULES.max_bold_spans) v1.push(`bold-heavy output: ${bold} bold spans (max ${RULES.max_bold_spans})`);
+  for (const h of plain.matchAll(/^#{1,6}\s+(.+)$/gm)) {
+    const hw = h[1].split(/\s+/).filter(w => w.length > 3 && /^\p{L}+$/u.test(w));
+    if (hw.length >= 3 && hw.filter(w => /^\p{Lu}/u.test(w)).length / hw.length > 0.7) {
+      v1.push(`Title Case heading: "${h[1].slice(0, 50)}"`);
+      break;
+    }
+  }
 
   const words = plain.match(/[A-Za-z']+/g) || [];
   const n = words.length;
@@ -594,7 +1058,7 @@ function lint(text) {
     if (zs.length) {
       const composite = zs.reduce((a,b)=>a+b,0) / Math.sqrt(zs.length);
       if (composite > STATS.zThreshold)
-        v2.push(`AI-typical vocabulary pattern (composite z=${composite.toFixed(1)} > ${STATS.zThreshold}): ${details.slice(0,6).join("; ")}`);
+        v2.push(`AI-typical vocabulary pattern (composite z=${composite.toFixed(1)} > ${STATS.zThreshold.toFixed(1)}): ${details.slice(0,6).join("; ")}`);
       else if (details.length)
         v2._info = `vocabulary noted but within human range (composite z=${composite.toFixed(1)}): ${details.slice(0,4).join("; ")}`;
     }
@@ -646,7 +1110,7 @@ function run() {
     `<span class="stamp ${blocked ? "block" : "pass"}">${blocked ? "BLOCK: rewrite required" : "PASS on tiers 1 and 2"}</span>` +
     (items.length ? `<ul>${items.join("")}</ul>` : "") +
     (!blocked && r.info ? `<p class="note">${esc(r.info)}</p>` : "") +
-    `<div class="meta">${r.words} words scanned · thresholds: composite z > ${STATS.zThreshold}, cluster ${STATS.clusterNeed} terms / ${STATS.clusterWindow} words, rhythm floor ${STATS.burstMinCV}</div>`;
+    `<div class="meta">${r.words} words scanned · thresholds: composite z > ${STATS.zThreshold.toFixed(1)}, cluster ${STATS.clusterNeed} terms / ${STATS.clusterWindow} words, rhythm floor ${STATS.burstMinCV}</div>`;
 }
 </script>
 </body>
