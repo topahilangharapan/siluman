@@ -83,10 +83,8 @@
     {"term": "streamline", "lambda": 0.15, "variants": ["streamline", "streamlined", "streamlining"]},
     {"term": "rich history", "lambda": 0.1},
     {"term": "utilize", "lambda": 0.2, "variants": ["utilize", "utilizes", "utilizing", "utilized"]},
-    {"term": "furthermore", "lambda": 0.3},
     {"term": "prior to", "lambda": 0.4},
     {"term": "due to the fact that", "lambda": 0.1},
-    {"term": "in order to", "lambda": 0.8},
     {"term": "a wide range of", "lambda": 0.3},
     {"term": "experts believe", "lambda": 0.05},
     {"term": "critics argue", "lambda": 0.05},
@@ -99,9 +97,36 @@
     {"term": "leverage", "lambda": 0.4, "variants": ["leverage", "leverages", "leveraging"]},
     {"term": "elevate", "lambda": 0.3, "variants": ["elevate", "elevates", "elevating"]},
     {"term": "unlock", "lambda": 0.4, "variants": ["unlock", "unlocks", "unlocking"]},
-    {"term": "comprehensive", "lambda": 0.8}
+    {"term": "comprehensive", "lambda": 0.8},
+    {"term": "deep dive", "lambda": 0.15, "variants": ["deep dive", "deep dives"]},
+    {"term": "valuable insights", "lambda": 0.1, "variants": ["valuable insight", "valuable insights"]},
+    {"term": "indelible mark", "lambda": 0.05},
+    {"term": "focal point", "lambda": 0.2},
+    {"term": "deeply rooted", "lambda": 0.15},
+    {"term": "resonate with", "lambda": 0.2, "variants": ["resonate with", "resonates with", "resonated with"]},
+    {"term": "setting the stage for", "lambda": 0.1, "variants": ["setting the stage for", "set the stage for"]}
   ],
   "tell_patterns": [
+    {
+      "name": "reflexive contrast (Y rather than X)",
+      "pattern": "(?i)\\brather than\\b",
+      "lambda": 1.0
+    },
+    {
+      "name": "defensive hedge (does not establish that / based on available information)",
+      "pattern": "(?i)\\b(?:(?:does|do) not (?:by itself |by themselves |itself )?establish that|based on (?:the )?available information|should not be confused with)\\b",
+      "lambda": 0.15
+    },
+    {
+      "name": "vague link (in connection with / associated with)",
+      "pattern": "(?i)\\b(?:in connection with|in association with|associated with)\\b",
+      "lambda": 0.8
+    },
+    {
+      "name": "source narration (was identified/listed/described by)",
+      "pattern": "(?i)\\b(?:was|were|is|are|has been) (?:identified|listed|profiled) (?:by|in|as)\\b",
+      "lambda": 0.4
+    },
     {
       "name": "trailing -ing significance clause",
       "pattern": ",\\s+(?:highlighting|underscoring|showcasing|reflecting|emphasizing|cementing|demonstrating|signaling|signalling|illustrating|solidifying|reinforcing|underlining)\\b[^.\\n]*\\.",

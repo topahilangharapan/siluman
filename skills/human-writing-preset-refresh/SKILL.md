@@ -118,6 +118,6 @@ window (current date + ~3 months, or "after the next major model release, whiche
   extraction technique (includes the exact JavaScript and the output-filter workarounds).
 - `references/source-map.md` — read during Step 3; maps Wikipedia page sections to preset
   sections and lists what kind of rule each section produces.
-- `assets/human-writing-preset.md` — baseline full preset (June 2026). Regeneration template and
+- `assets/human-writing-preset.md` — baseline full preset (December 2026). Regeneration template and
   fallback "previous version" for diffing.
-- `assets/human-writing-preset-compact.md` — baseline compact preset (June 2026).
+- `assets/human-writing-preset-compact.md` — baseline compact preset (December 2026).

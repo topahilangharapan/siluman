@@ -38,6 +38,9 @@ Last step: register the hooks in $CLAUDE_DIR/settings.json
     ],
     "Stop": [
       { "hooks": [{ "type": "command", "command": "~/.claude/hooks/writing-preset-lint", "timeout": 60 }] }
+    ],
+    "PostToolUse": [
+      { "matcher": "Write|Edit", "hooks": [{ "type": "command", "command": "~/.claude/hooks/writing-preset-lint", "timeout": 10 }] }
     ]
   }
 }

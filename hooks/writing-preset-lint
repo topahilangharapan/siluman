@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Stop hook: writing-preset linter for the human-writing preset (schema v2).
+"""Stop + PostToolUse hook: writing-preset linter (schema v2).
+
+Stop checks the chat reply with all three tiers. PostToolUse (Write|Edit) checks
+prose saved to .md/.txt/.tex files with tiers 1 and 2 only, so it stays fast. The
+file is already on disk by then: a block asks for a correction, max_retries per file.
 
 Tier 1: hard bans (regex, zero tolerance) - formatting only, incl. any em dash.
 Tier 2: statistical scoring - Poisson tail probabilities of tell-word counts vs
@@ -45,8 +49,10 @@ def read_flag_state(flag: Path) -> dict:
 
 
 def write_flag_state(flag: Path, retries: int) -> None:
+    state = read_flag_state(flag)  # keep the fields writing-preset-inject owns
+    state["retries"] = retries
     try:
-        flag.write_text(json.dumps({"retries": retries}), encoding="utf-8")
+        flag.write_text(json.dumps(state), encoding="utf-8")
     except OSError:
         pass
 
@@ -299,6 +305,71 @@ def tier3_violations(text: str, rules: dict):
     return out, True
 
 
+# ---------- prose files (PostToolUse) ----------
+
+PROSE_EXTS = {".md", ".txt", ".tex"}
+SKIP_NAMES = re.compile(r"^(?:readme|claude|agents|skill|changelog|license|requirements|sample|input|output)\b|^(?:sample|input|output)_", re.I)
+
+
+def file_prose(tool_name: str, tool_input: dict) -> str:
+    """The newly written prose, or "" when this file shouldn't be checked."""
+    path = Path(str(tool_input.get("file_path", "")))
+    ext = path.suffix.lower()
+    if ext not in PROSE_EXTS or ".claude" in path.parts or SKIP_NAMES.match(path.name):
+        return ""
+    # Edit: only the new text, so old violations never block an unrelated edit
+    text = str(tool_input.get("content" if tool_name == "Write" else "new_string", "") or "")
+    if ext == ".md":
+        text = re.sub(r"\A---\n.*?\n---[ \t]*(?:\n|\Z)", "", text, flags=re.DOTALL)
+    elif ext == ".tex":
+        text = re.sub(r"(?<!\\)%.*", "", text)
+        text = re.sub(r"\\begin\{(verbatim|lstlisting|equation|align|tabular|tikzpicture)\*?\}.*?\\end\{\1\*?\}", " ", text, flags=re.DOTALL)
+        text = re.sub(r"\$\$.*?\$\$|\$[^$\n]*\$|\\\[.*?\\\]", " ", text, flags=re.DOTALL)
+        text = re.sub(r"\\[A-Za-z]+\*?(?:\[[^\]]*\])?|\\.|[{}~&]", " ", text)
+        text = text.replace("---", "\u2014")
+    text = strip_code(text)
+    text = re.sub(r"https?://\S+|&#?\w+;", " ", text)
+    tokens = text.split()
+    words = [t for t in tokens if re.fullmatch(r"[^\W\d_][\w'\u2019-]*[.,;:!?)\"']*", t.lstrip("(\"'*_"))]
+    if len(words) < 15 or len(words) / len(tokens) < 0.6:
+        return ""
+    return text
+
+
+def check_file(data: dict, flag: Path) -> None:
+    tool_input = data.get("tool_input") or {}
+    text = file_prose(str(data.get("tool_name", "")), tool_input)
+    if not text:
+        return
+    try:
+        rules = json.loads(RULES_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    path = str(tool_input.get("file_path", ""))
+    state = read_flag_state(flag)
+    tries = state.get("files") if isinstance(state.get("files"), dict) else {}
+    violations = tier1_violations(text, rules) + tier2_violations(text, rules)
+    used = int(tries.get(path, 0))
+    if not violations:
+        tries.pop(path, None)
+    elif used < int(rules.get("max_retries", 2)):
+        tries[path] = used + 1
+        print(json.dumps({"decision": "block", "reason": (
+            f"The prose you just saved to {path} violates the human-writing preset: "
+            + "; ".join(violations[:12])
+            + ". The file is already saved. Fix exactly these issues in it and keep the content.")}))
+    else:
+        tries.pop(path, None)
+        print(json.dumps({"systemMessage":
+            f"writing-preset-lint: {path} still has violations after the retry cap: "
+            + "; ".join(violations[:6])}))
+    state["files"] = tries
+    try:
+        flag.write_text(json.dumps(state), encoding="utf-8")
+    except OSError:
+        pass
+
+
 # ---------- main ----------
 
 def main() -> None:
@@ -310,7 +381,14 @@ def main() -> None:
     if not flag.exists():
         return
 
+    if data.get("hook_event_name") == "PostToolUse":
+        check_file(data, flag)
+        return
+
     state = read_flag_state(flag)
+    # paused: reply to a background-task notice. files_only: scheduled check-in.
+    if state.get("paused") or state.get("files_only"):
+        return
     retries = int(state.get("retries", 0))
 
     try:
@@ -321,7 +399,9 @@ def main() -> None:
 
     max_retries = int(rules.get("max_retries", 2))
 
-    text = last_assistant_text(data.get("transcript_path", "") or "")
+    # prefer the field: the transcript on disk can lag behind the reply
+    text = str(data.get("last_assistant_message") or "") or \
+        last_assistant_text(data.get("transcript_path", "") or "")
     if not text.strip():
         flag.unlink(missing_ok=True)
         return
