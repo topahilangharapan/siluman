@@ -8,7 +8,9 @@ Writing tasks are rarely one turn (a follow-up like "make it shorter", or a
 skill's own multi-phase clarify-first intake, can run many turns before real
 prose appears), so once armed a session STAYS armed - re-injecting the preset
 every turn for salience - until a clear pivot to a code-shaped request disarms
-it. Must never crash the prompt: all failures exit 0."""
+it, or MAX_IDLE_FOLLOWUPS prompts in a row don't mention writing. Background-task
+notifications inject nothing and pause the linter for that turn.
+Must never crash the prompt: all failures exit 0."""
 
 import json
 import re
@@ -18,12 +20,17 @@ from pathlib import Path
 
 WRITING_DIR = Path.home() / ".claude" / "writing"
 COMPACT_PRESET = WRITING_DIR / "human-writing-preset-compact.md"
+LOCAL_FILE = WRITING_DIR / "local.json"  # optional, personal, never shipped
 
-VERBS = r"(?:write|draft|compose|rewrite|reword|rephrase|polish|revise|proofread|respond|reply|improve|shorten|expand|lengthen|tighten|trim|summarize|prepare|create|tulis|tuliskan|menulis|buatkan|susun|perbaiki)"
+VERBS = r"(?:write|draft|compose|rewrite|reword|rephrase|polish|revise|proofread|respond|reply|improve|shorten|expand|lengthen|tighten|trim|summarize|prepare|create|tulis|tuliskan|menulis|buatkan|susun|perbaiki|buat|buatin|bikin|bikinin|balas|balasin|bales|balesin|terjemahkan)"
 PROSE_NOUNS = r"(?:e-?mail|essay|article|blog|letter|post|caption|bio|report|announcement|newsletter|cover\s+letter|cv|resume|r[ée]sum[ée]|curriculum\s+vitae|proposal|summary|abstract|paragraph|memo|speech|review|thread|tweet|message|text\s+message|sentence(?:s)?|explanation|description|response|reply|note|comment|story|update|statement|manuals?|sops?|work\s+instructions?|maintenance\s+manuals?|technical\s+documentation|technical\s+publications?|installation\s+guides?|service\s+bulletins?|work\s+cards?|task\s+cards?|spec(?:ification)?s?|maintenance\s+procedures?|technical\s+manuals?|surat|artikel|esai|laporan|ringkasan|pengumuman|makalah|paragraf|pidato|konten|pesan)"
 CODE_NOUNS = r"(?:function|script|test|class|component|module|query|migration|endpoint|api|regex|hook|program|code|schema|config|dockerfile|makefile|workflow|pipeline)"
-BARE_POLISH = r"\b(?:rewrite|reword|rephrase|polish|proofread|improve|shorten|expand|lengthen|tighten|trim|summarize)\b"
-MAKE_ADJ = r"\bmake\s+(?:this|it|that)\s+(?:sound|read|feel|shorter|longer|(?:more|less)\s+\w+)\b"
+BARE_POLISH = r"\b(?:rewrite|reword|rephrase|polish|proofread|shorten|lengthen|tighten|summarize|balas|balasin|bales|balesin|terjemahkan)\b"
+MAKE_ADJ = r"\bmake\s+(?:this|it|that)\s+(?:sound|read|feel|shorter|longer)\b"
+# "improve", "expand", "trim" and "make it more/less X" are deliberately not bare
+# triggers: they fire on photo/video edits. They still work with a prose noun, or
+# as follow-ups in an already-armed session.
+MAX_IDLE_FOLLOWUPS = 5  # disarm after this many follow-ups with no writing match
 # "document"/"documentation" is ambiguous between a business document (prose)
 # and code/API documentation (headers, bullets, code blocks - exactly what
 # the linter bans). Kept separate from PROSE_NOUNS so the code-noun veto
@@ -56,11 +63,32 @@ def wants_writing(prompt: str) -> bool:
 def pivots_to_code(prompt: str) -> bool:
     """A clear signal the turn moved to a code-shaped request: a code noun
     with no prose noun in sight. The only thing that disarms an already-armed
-    session before the retry cap or the 24h stale-flag sweep does."""
+    session before the idle limit, retry cap or 24h stale-flag sweep does."""
     p = prompt.lower()
     has_code = re.search(rf"\b{CODE_NOUNS}\b", p)
     has_prose = re.search(rf"\b{PROSE_NOUNS}\b", p) or re.search(DOC_NOUNS, p)
     return bool(has_code and not has_prose)
+
+
+def files_only_phrases() -> list:
+    """Phrases from local.json {"files_only_prompts": [...]} that name an
+    automation, such as a skill that drafts an email into a file."""
+    try:
+        found = json.loads(LOCAL_FILE.read_text(encoding="utf-8")).get("files_only_prompts", [])
+        return [s.lower() for s in found if isinstance(s, str) and s.strip()]
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
+
+
+def is_automation(prompt: str) -> bool:
+    """Scheduled check-ins and named automations write prose into a file while the
+    chat only reports status: check files, not chat replies. A direct writing
+    request that merely mentions an automation still gets the full check."""
+    p = prompt.lower().strip()
+    named = any(s in p for s in files_only_phrases())
+    if p.startswith("check on "):
+        return named or wants_writing(prompt)
+    return named and not wants_writing(prompt)
 
 
 def flag_path(session_id: str) -> Path:
@@ -78,9 +106,22 @@ def cleanup_stale_flags() -> None:
         pass
 
 
-def write_flag(flag: Path, retries: int) -> None:
+def read_flag(flag: Path) -> dict:
     try:
-        flag.write_text(json.dumps({"retries": retries}), encoding="utf-8")
+        state = json.loads(flag.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def write_flag(flag: Path, **state) -> None:
+    """Flag fields: retries (chat rewrites so far), idle (follow-ups since the last
+    writing match), paused (skip the chat check this turn), files_only (skip the
+    chat check until a direct writing request), files (rewrites so far per file,
+    owned by writing-preset-lint)."""
+    base = {"retries": 0, "idle": 0, "paused": False, "files_only": False, "files": {}}
+    try:
+        flag.write_text(json.dumps({**base, **state}), encoding="utf-8")
     except OSError:
         pass  # still inject; enforcement just won't arm
 
@@ -97,7 +138,7 @@ def build_context():
         pass
     return (
         "This is a writing task. The following writing rules are MANDATORY for the prose "
-        "you produce. A mechanical linter will scan your reply and reject it if it violates "
+        "you produce. A mechanical linter will scan your reply, and prose you save to files, and reject it if it violates "
         "the checkable rules, so a violation costs you a full rewrite.\n\n" + preset
     )
 
@@ -121,8 +162,22 @@ def main() -> None:
     flag = flag_path(session_id)
     cleanup_stale_flags()
 
+    # Harness-generated notice, not a request: inject nothing, don't lint the reply
+    if "<task-notification" in prompt[:200]:
+        if flag.exists():
+            state = read_flag(flag)
+            write_flag(flag, **{**state, "paused": True})
+        return
+
+    if is_automation(prompt):
+        write_flag(flag, files_only=True)
+        context = build_context()
+        if context is not None:
+            emit(context)
+        return
+
     if wants_writing(prompt):
-        write_flag(flag, retries=0)
+        write_flag(flag)
         context = build_context()
         if context is not None:
             emit(context)
@@ -135,9 +190,15 @@ def main() -> None:
     # Ambiguous follow-up ("make it shorter", "yes", a clarifying-intake
     # answer from a multi-phase skill, ...): if a writing thread is already
     # armed, leave it armed - re-injecting the preset for salience - only a
-    # clear code pivot (above) or the retry cap (in writing-preset-lint)
-    # ends it.
+    # clear code pivot (above), MAX_IDLE_FOLLOWUPS, or the retry cap (in
+    # writing-preset-lint) ends it.
     if flag.exists():
+        state = read_flag(flag)
+        idle = int(state.get("idle", 0)) + 1
+        if idle > MAX_IDLE_FOLLOWUPS:
+            flag.unlink(missing_ok=True)
+            return
+        write_flag(flag, **{**state, "idle": idle, "paused": False})
         context = build_context()
         if context is not None:
             emit(context)

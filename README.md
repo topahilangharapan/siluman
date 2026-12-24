@@ -2,7 +2,7 @@
 
 Claude Code hooks that catch AI-writing tells and force a rewrite.
 
-Ask a language model for an email and you get text with fingerprints all over it: "delve", "testament to", an em dash every other sentence, bullet lists where each item opens with a bolded term, and the inescapable "not just X, but Y". Wikipedia editors keep a field guide to these fingerprints at [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing). siluman turns that guide into an enforcement loop for Claude Code. The rules are injected next to every writing prompt, a linter scans the reply, and anything that still reads like a model gets blocked and rewritten before you see it.
+Ask a language model for an email and you get text with fingerprints all over it: "delve", "testament to", an em dash every other sentence, bullet lists where each item opens with a bolded term, and the inescapable "not just X, but Y". Wikipedia editors keep a field guide to these fingerprints at [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing). siluman turns that guide into an enforcement loop for Claude Code. The rules are injected next to every writing prompt, a linter scans the reply and any prose saved to a file, and anything that still reads like a model gets blocked and rewritten before you see it.
 
 The same preset covers email, messages, essays, research proposals, CVs, and documentation - one
 ruleset for daily writing, not a mode you have to pick. A few clarity ideas borrowed from technical
@@ -44,11 +44,16 @@ writing-preset-lint  (Stop hook)
 prose with no tells
 ```
 
+Prose saved to a file takes a second path: the same linter runs as a PostToolUse hook after each
+Write or Edit, with tiers 1 and 2 only.
+
 ### The gate
 
-`hooks/writing-preset-inject` fires on prompts that look like prose requests: a writing verb (write, draft, rewrite, reply, improve, summarize, ...) plus a prose noun (email, essay, article, blog, message, explanation, CV, resume, research proposal, manual, SOP, ...). It understands Indonesian too (tuliskan, buatkan artikel, susun laporan). Bare polish verbs ("improve this", "shorten it") and phrases like "make it sound more professional" trigger without needing a noun at all. "Write a function that parses JSON" does not trigger it, because code nouns veto the match. "document"/"documentation" gets the same veto treatment even though it's also a recognized prose noun: "draft documentation" triggers, "write documentation for this API" doesn't. Add `#hw` to any prompt to force it on.
+`hooks/writing-preset-inject` fires on prompts that look like prose requests: a writing verb (write, draft, rewrite, reply, improve, summarize, ...) plus a prose noun (email, essay, article, blog, message, explanation, CV, resume, research proposal, manual, SOP, ...). It understands Indonesian too (tuliskan, buatkan artikel, susun laporan). It also knows chat phrasing (balas ini, balesin, bikin email, terjemahkan). Bare polish verbs ("polish this", "shorten it") and phrases like "make it sound more professional" trigger without needing a noun at all. "Improve", "expand", "trim" and "make it more X" need a prose noun, because on their own they fire on photo and video edits. "Write a function that parses JSON" does not trigger it, because code nouns veto the match. "document"/"documentation" gets the same veto treatment even though it's also a recognized prose noun: "draft documentation" triggers, "write documentation for this API" doesn't. Add `#hw` to any prompt to force it on.
 
-Writing is rarely one turn, and some skills run a multi-phase clarify-first intake before any prose exists at all. So once a prompt arms the session, it stays armed - re-injecting the preset every turn for salience - through any number of ordinary follow-ups ("make it shorter", "yes, do that", a clarifying answer), not just the first reply. Only a clear pivot to a code-shaped request disarms it early; otherwise it lasts until the retry cap releases it or the session's 24-hour-stale flag gets swept.
+Writing is rarely one turn, and some skills run a multi-phase clarify-first intake before any prose exists at all. So once a prompt arms the session, it stays armed - re-injecting the preset every turn for salience - through ordinary follow-ups ("make it shorter", "yes, do that", a clarifying answer), not just the first reply. It disarms on a clear pivot to a code-shaped request, after five follow-ups in a row that don't mention writing (`MAX_IDLE_FOLLOWUPS`), when the retry cap releases it, or when the 24-hour-stale flag gets swept.
+
+Background-task notifications inject nothing, and the reply to one isn't linted. Scheduled check-ins ("Check on ...") that involve writing run in files-only mode: prose saved to files is checked, status chat is not. A direct writing request restores the chat check.
 
 ### The linter
 
@@ -61,6 +66,10 @@ Tier 2 is statistical, because banning vocabulary outright punishes normal usage
 Tier 3 pipes the reply through a headless `claude -p` call on Haiku with criteria a regex cannot express: unearned significance claims, synonym rotation, hollow parallelism. It fails open. No CLI, a timeout, or garbage output just skips the tier.
 
 A blocked reply goes back to Claude with the offending quotes, and after two rewrites the linter releases the turn rather than trapping the session, reporting whatever is still wrong. Every failure path in both hooks exits 0; a broken linter must never lock up Claude Code.
+
+### Prose saved to files
+
+While a session is armed, prose written to `.md`, `.txt` or `.tex` goes through tiers 1 and 2. The file is already on disk when the hook runs, so a block asks Claude to correct it, up to `max_retries` times per file. For an Edit, only the new text is checked. The linter skips anything inside a `.claude/` folder, README and SKILL-type files, sample data, text under 15 words, and text that is mostly numbers or symbols. It does not see `.docx`, `.html`, or files written by shell commands.
 
 ### Clarity rules borrowed from technical writing
 
@@ -90,6 +99,9 @@ The script copies the hooks to `~/.claude/hooks/`, the preset and rules to `~/.c
     ],
     "Stop": [
       { "hooks": [{ "type": "command", "command": "~/.claude/hooks/writing-preset-lint", "timeout": 60 }] }
+    ],
+    "PostToolUse": [
+      { "matcher": "Write|Edit", "hooks": [{ "type": "command", "command": "~/.claude/hooks/writing-preset-lint", "timeout": 10 }] }
     ]
   }
 }
@@ -109,6 +121,12 @@ Requirements: Claude Code and Python 3.8+ on PATH. Tier 3 spends one extra Haiku
 
 `writing/user-overrides.md` is appended to every injection and survives preset refreshes. The bundled copy bans em dashes and semicolons outright and adds the active-voice/ambiguous-referent/noun-pileup clarity rules; put your own non-negotiables there too.
 
+`~/.claude/writing/local.json` is optional and never installed or overwritten. Use it to name your own automations that should run in files-only mode, matched as case-insensitive phrases in the prompt:
+
+```json
+{ "files_only_prompts": ["my-daily-report"] }
+```
+
 ## Refreshing the preset
 
 Wikipedia editors keep adding tells as models pick up new habits. The bundled skill (`skills/human-writing-preset-refresh`) re-derives both preset files and the `tell_words` list from the live page. In Claude Code, say "refresh the writing preset". It never touches `hard_bans`, `statistics`, your overrides, or the `(clarity)`-prefixed semantic-judge criteria.
@@ -121,7 +139,7 @@ Wikipedia editors keep adding tells as models pick up new habits. The bundled sk
 
 ```
 hooks/writing-preset-inject               UserPromptSubmit hook: gate, inject, arm
-hooks/writing-preset-lint                 Stop hook: linter
+hooks/writing-preset-lint                 Stop + PostToolUse hook: linter
 writing/human-writing-preset.md           full AI-tells preset (~2.5k tokens), reference copy
 writing/human-writing-preset-compact.md   what actually gets injected (~600 tokens)
 writing/lint-rules.json                   tier 1-3 configuration
